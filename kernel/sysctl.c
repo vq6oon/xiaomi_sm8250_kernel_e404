@@ -24,6 +24,9 @@
 #include <linux/swap.h>
 #include <linux/slab.h>
 #include <linux/sysctl.h>
+#ifdef CONFIG_SCHED_BORE
+#include <linux/sched/bore.h>
+#endif
 #include <linux/bitmap.h>
 #include <linux/signal.h>
 #include <linux/printk.h>
@@ -146,6 +149,14 @@ static int six_hundred_forty_kb = 640 * 1024;
 #endif
 static int two_hundred_fifty_five = 255;
 static int __maybe_unused two_hundred_million = 200000000;
+static int __maybe_unused sixty_four = 63;
+static int __maybe_unused maxval_12_bits = 4095;
+static int __maybe_unused maxval_1_million = 1000000;
+
+#ifdef CONFIG_SCHED_BORE
+extern unsigned int sysctl_sched_min_base_slice;
+#endif
+
 #ifdef CONFIG_PELT_COMPATIBILITY_LAYER
 static unsigned int ns_per_sec = NSEC_PER_SEC;
 static unsigned int __read_mostly sysctl_sched_group_upmigrate_pct = 100;
@@ -591,6 +602,87 @@ static struct ctl_table kern_table[] = {
 	},
 #endif /* CONFIG_NUMA_BALANCING */
 #endif /* CONFIG_SCHED_DEBUG */
+#ifdef CONFIG_SCHED_BORE
+	{
+		.procname	= "sched_bore",
+		.data		= &sched_bore,
+		.maxlen		= sizeof(sched_bore),
+		.mode		= 0644,
+		.proc_handler	= sched_bore_sysctl_handler,
+		.extra1		= &zero,
+		.extra2		= &one,
+	},
+	{
+		.procname	= "sched_burst_inherit_type",
+		.data		= &sched_burst_inherit_type,
+		.maxlen		= sizeof(sched_burst_inherit_type),
+		.mode		= 0644,
+		.proc_handler	= sched_burst_inherit_type_sysctl_handler,
+		.extra1		= &zero,
+		.extra2		= &two,
+	},
+	{
+		.procname	= "sched_burst_smoothness",
+		.data		= &sched_burst_smoothness,
+		.maxlen		= sizeof(sched_burst_smoothness),
+		.mode		= 0644,
+		.proc_handler	= proc_douintvec_minmax,
+		.extra1		= &zero,
+		.extra2		= &three,
+	},
+	{
+		.procname	= "sched_burst_penalty_offset",
+		.data		= &sched_burst_penalty_offset,
+		.maxlen		= sizeof(sched_burst_penalty_offset),
+		.mode		= 0644,
+		.proc_handler	= proc_douintvec_minmax,
+		.extra1		= &zero,
+		.extra2		= &sixty_four,
+	},
+	{
+		.procname	= "sched_burst_penalty_scale",
+		.data		= &sched_burst_penalty_scale,
+		.maxlen		= sizeof(sched_burst_penalty_scale),
+		.mode		= 0644,
+		.proc_handler	= proc_douintvec_minmax,
+		.extra1		= &zero,
+		.extra2		= &maxval_12_bits,
+	},
+	{
+		.procname	= "sched_burst_cache_lifetime",
+		.data		= &sched_burst_cache_lifetime,
+		.maxlen		= sizeof(sched_burst_cache_lifetime),
+		.mode		= 0644,
+		.proc_handler	= proc_douintvec,
+	},
+	{
+		.procname	= "sched_burst_protect_slice_lv",
+		.data		= &sched_burst_protect_slice_lv,
+		.maxlen		= sizeof(sched_burst_protect_slice_lv),
+		.mode		= 0644,
+		.proc_handler	= sched_burst_protect_slice_lv_sysctl_handler,
+		.extra1		= &zero,
+		.extra2		= &three,
+	},
+	{
+		.procname	= "sched_credit_cap_us",
+		.data		= &sched_credit_cap_us,
+		.maxlen		= sizeof(sched_credit_cap_us),
+		.mode		= 0644,
+		.proc_handler	= sched_credit_cap_us_sysctl_handler,
+		.extra1		= &zero,
+		.extra2		= &maxval_1_million,
+	},
+#endif
+#ifdef CONFIG_SCHED_BORE
+	{
+		.procname	= "min_base_slice_ns",
+		.data		= &sysctl_sched_min_base_slice,
+		.maxlen		= sizeof(sysctl_sched_min_base_slice),
+		.mode		= 0644,
+		.proc_handler	= sched_min_base_slice_sysctl_handler,
+	},
+#endif
 	{
 		.procname	= "sched_rt_period_us",
 		.data		= &sysctl_sched_rt_period,
