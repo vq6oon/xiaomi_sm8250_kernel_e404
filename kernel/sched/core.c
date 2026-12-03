@@ -6,6 +6,9 @@
  *  Copyright (C) 1991-2002  Linus Torvalds
  */
 #include "sched.h"
+#ifdef CONFIG_SCHED_BORE
+#include <linux/sched/bore.h>
+#endif
 
 #include <linux/nospec.h>
 
@@ -684,7 +687,11 @@ int tg_nop(struct task_group *tg, void *data)
 
 static void set_load_weight(struct task_struct *p, bool update_load)
 {
+#ifdef CONFIG_SCHED_BORE
+	int prio = effective_prio_bore(p);
+#else
 	int prio = p->static_prio - MAX_RT_PRIO;
+#endif
 	struct load_weight lw;
 
 	if (task_has_idle_policy(p)) {
@@ -3196,6 +3203,9 @@ static void __sched_fork(unsigned long clone_flags, struct task_struct *p)
 	p->se.vruntime			= 0;
 	p->se.vlag			= 0;
 	p->se.rel_deadline		= 0;
+#ifdef CONFIG_SCHED_BORE
+	reset_task_bore(p);
+#endif
 	INIT_LIST_HEAD(&p->se.group_node);
 
 	/* A delayed task cannot be in clone(). */
@@ -3445,6 +3455,9 @@ void sched_cgroup_fork(struct task_struct *p)
 void sched_post_fork(struct task_struct *p)
 {
 	uclamp_post_fork(p);
+#ifdef CONFIG_SCHED_BORE
+	task_fork_bore(p, p->real_parent, p->start_time);
+#endif
 }
 
 unsigned long to_ratio(u64 period, u64 runtime)
@@ -7406,6 +7419,10 @@ void __init sched_init(void)
 #endif /* CONFIG_CPUMASK_OFFSTACK */
 
 	init_rt_bandwidth(&def_rt_bandwidth, global_rt_period(), global_rt_runtime());
+
+#ifdef CONFIG_SCHED_BORE
+	sched_init_bore();
+#endif
 
 #ifdef CONFIG_SMP
 	init_defrootdomain();
