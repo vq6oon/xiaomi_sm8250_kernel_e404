@@ -30,6 +30,17 @@
 
 #include <trace/events/sched.h>
 
+static u64 decay_load(u64 val, u64 n);
+
+#ifdef CONFIG_CPU_FREQ
+#include <linux/sched/cpufreq.h>
+u64 cpufreq_pelt_decay(u64 val, u64 delta_ns)
+{
+	return decay_load(val, delta_ns >> 20);
+}
+EXPORT_SYMBOL_GPL(cpufreq_pelt_decay);
+#endif
+
 /*
  * Approximate:
  *   val * y^n,    where y^32 ~= 0.5 (~1 scheduling period)

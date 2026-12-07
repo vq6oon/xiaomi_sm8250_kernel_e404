@@ -274,6 +274,36 @@ unsigned long sugov_effective_cpu_perf(int cpu, unsigned long actual,
 	 */
 	return max(min, max);
 }
+EXPORT_SYMBOL_GPL(sugov_effective_cpu_perf);
+
+unsigned long cpufreq_get_capacity_ref_freq(struct cpufreq_policy *policy)
+{
+	if (arch_scale_freq_invariant())
+		return policy->cpuinfo.max_freq;
+
+	return policy->cur + (policy->cur >> 2);
+}
+EXPORT_SYMBOL_GPL(cpufreq_get_capacity_ref_freq);
+
+unsigned long cpufreq_get_effective_util(int cpu, unsigned long boost,
+					 unsigned long *out_bw_min,
+					 unsigned long *out_bw_max)
+{
+	unsigned long min, max, util = cpu_util_cfs(cpu_rq(cpu));
+
+	util = effective_cpu_util(cpu, util, &min, &max);
+	util = max(util, boost);
+	*out_bw_min = min;
+	*out_bw_max = max;
+	return sugov_effective_cpu_perf(cpu, util, min, max);
+}
+EXPORT_SYMBOL_GPL(cpufreq_get_effective_util);
+
+bool cpufreq_cpu_dl_bw_exceeded(int cpu, unsigned long bw_min)
+{
+	return cpu_bw_dl(cpu_rq(cpu)) > bw_min;
+}
+EXPORT_SYMBOL_GPL(cpufreq_cpu_dl_bw_exceeded);
 
 static void sugov_get_util(struct sugov_cpu *sg_cpu, unsigned long boost)
 {
