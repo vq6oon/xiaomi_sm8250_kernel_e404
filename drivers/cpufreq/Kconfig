@@ -218,6 +218,18 @@ config CPU_FREQ_GOV_SCHEDUTIL
 
 	  If in doubt, say N.
 
+config CPU_FREQ_GOV_REFLEX
+	bool "'reflex' CPUFreq policy governor"
+	depends on CPU_FREQ && SMP && CPU_FREQ_GOV_SCHEDUTIL
+	select CPU_FREQ_GOV_ATTR_SET
+	select IRQ_WORK
+	help
+	  Reflex extends schedutil with a measured fast path for rising load,
+	  reducing the delay while PELT catches up after idle. The governor
+	  estimates recent CPU demand from idle-time accounting and applies a
+	  latency-weighted minimum frequency floor. It is built into the kernel.
+
+	  If in doubt, say N.
 config CPU_INPUT_BOOST
 	bool "CPU Input Boost"
 	help
