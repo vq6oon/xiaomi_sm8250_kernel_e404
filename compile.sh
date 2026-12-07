@@ -200,15 +200,18 @@ compilebuild() {
 zipbuild() {
     local TARGET="$1"
     local DEVICE="$2"
+    local KERNEL_VERSION
+    KERNEL_VERSION=$(make -s -C "$KERNEL_DIR" kernelversion) || return 1
 
     cd "$AK3_DIR"
 
+    sed -i "s|^kernel.string=.*|kernel.string=Freecss ${KERNEL_VERSION} by vq6oon|" anykernel.sh
     DEVICE_NAME="${DEVICE_NAME_MAP[$DEVICE]:-$DEVICE}"
 
     if [[ "$BRANCH" == *bpf* ]]; then
-        ZIP_NAME="RE404-${DEVICE_NAME}-BPF-$(date "+%y%m%d-%H%M").zip"
+        ZIP_NAME="Freecss-${KERNEL_VERSION}-${DEVICE_NAME}-BPF-$(date "+%y%m%d-%H%M").zip"
     else
-        ZIP_NAME="RE404-${DEVICE_NAME}-$(date "+%y%m%d-%H%M").zip"
+        ZIP_NAME="Freecss-${KERNEL_VERSION}-${DEVICE_NAME}-$(date "+%y%m%d-%H%M").zip"
     fi
 
     zip -r9 "$OUT_DIR/$ZIP_NAME" META-INF tools "${TARGET}"* anykernel.sh
