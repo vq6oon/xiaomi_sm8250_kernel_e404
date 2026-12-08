@@ -453,21 +453,59 @@ static int psci_enter_sleep(struct lpm_cpu *cpu, int idx, bool from_idle)
 static int lpm_cpuidle_select(struct cpuidle_driver *drv,
 		struct cpuidle_device *dev, bool *stop_tick)
 {
-#ifdef CONFIG_NO_HZ_COMMON
+	struct lpm_cpu *cpu = per_cpu(cpu_lpm, dev->cpu);
 	ktime_t delta_next;
-	s64 duration_ns = tick_nohz_get_sleep_length(&delta_next);
+	s64 sleep_us = ktime_to_us(tick_nohz_get_sleep_length(&delta_next));
+	uint32_t latency_us = pm_qos_request_for_cpu(PM_QOS_CPU_DMA_LATENCY,
+							dev->cpu);
+	int idx, best = 0;
 
-	if (duration_ns <= TICK_NSEC)
+#ifdef CONFIG_NO_HZ_COMMON
+	if (sleep_us <= TICK_USEC)
 		*stop_tick = false;
 #endif
 
-	return 0;
+	if (!cpu || sleep_us <= 0)
+		return 0;
+
+	for (idx = 1; idx < cpu->nlevels; idx++) {
+		struct power_params *pwr = &cpu->levels[idx].pwr;
+
+		if (!lpm_cpu_mode_allow(dev->cpu, idx, true))
+			continue;
+		if (latency_us < pwr->exit_latency)
+			break;
+		if (sleep_us < pwr->min_residency)
+			break;
+
+		best = idx;
+	}
+
+	return best;
 }
 
 static int lpm_cpuidle_enter(struct cpuidle_device *dev,
 		struct cpuidle_driver *drv, int idx)
 {
-	wfi();
+	struct lpm_cpu *cpu = per_cpu(cpu_lpm, dev->cpu);
+	const struct cpumask *cpumask = get_cpu_mask(dev->cpu);
+	bool success;
+	int ret;
+
+	if (need_resched())
+		return idx;
+
+	cpu_prepare(cpu, idx, true);
+	cluster_prepare(cpu->parent, cpumask, idx, true,
+			ktime_to_ns(ktime_get()));
+
+	ret = psci_enter_sleep(cpu, idx, true);
+	success = !ret;
+
+	cluster_unprepare(cpu->parent, cpumask, idx, true,
+			ktime_to_ns(ktime_get()), success);
+	cpu_unprepare(cpu, idx, true);
+
 	return idx;
 }
 
