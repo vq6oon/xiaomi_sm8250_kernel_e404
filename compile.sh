@@ -167,7 +167,6 @@ for arg in "$@"; do
 done
 
 JOBS=$(nproc)
-(( JOBS > 4 )) && JOBS=4
 
 generate_uapi_headers() {
     make -C "$KERNEL_DIR" -f "$KERNEL_DIR/scripts/Makefile.asm-generic" \
