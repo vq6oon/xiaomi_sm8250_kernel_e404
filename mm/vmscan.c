@@ -109,6 +109,11 @@ struct scan_control {
 	/* One of the zones is ready for compaction */
 	unsigned int compaction_ready:1;
 
+	/* le9uo node-wide working set protection watermarks. */
+	unsigned int anon_below_min:1;
+	unsigned int clean_below_low:1;
+	unsigned int clean_below_min:1;
+
 #ifdef CONFIG_LRU_GEN
 	/* help kswapd make better choices among multiple memcgs */
 	unsigned int memcgs_need_aging:1;
@@ -171,6 +176,11 @@ struct scan_control {
 #else
 #define prefetchw_prev_lru_page(_page, _base, _field) do { } while (0)
 #endif
+
+int sysctl_workingset_protection __read_mostly;
+int sysctl_anon_min_ratio __read_mostly = CONFIG_ANON_MIN_RATIO;
+int sysctl_clean_low_ratio __read_mostly = CONFIG_CLEAN_LOW_RATIO;
+int sysctl_clean_min_ratio __read_mostly = CONFIG_CLEAN_MIN_RATIO;
 
 /*
  * From 0 .. 100.  Higher means more swappy.
@@ -1170,6 +1180,10 @@ static unsigned long shrink_page_list(struct list_head *page_list,
 			goto activate_locked;
 
 		if (!sc->may_unmap && page_mapped(page))
+			goto keep_locked;
+
+		if (page_is_file_cache(page) ? sc->clean_below_min :
+		    (sc->anon_below_min && !sc->clean_below_min))
 			goto keep_locked;
 
 		/* page_update_gen() tried to promote this page? */
@@ -2388,6 +2402,48 @@ static unsigned long shrink_list(enum lru_list lru, unsigned long nr_to_scan,
 	return shrink_inactive_list(nr_to_scan, lruvec, sc, lru);
 }
 
+/*
+ * le9 Unofficial 1.15 by Masahito Suzuki, based on hakavlad's le9 patch.
+ * Calculate node-local thresholds in pages without a shared NUMA cache.
+ * Recomputing also makes sysctl writes and memory hotplug take effect without
+ * an invalidation handler or races between reclaimers on different nodes.
+ */
+static void prepare_workingset_protection(pg_data_t *pgdat,
+					 struct scan_control *sc)
+{
+	struct sysinfo i;
+	unsigned long anon, file, dirty, clean;
+	int anon_min = READ_ONCE(sysctl_anon_min_ratio);
+	int clean_low = READ_ONCE(sysctl_clean_low_ratio);
+	int clean_min = READ_ONCE(sysctl_clean_min_ratio);
+
+	sc->anon_below_min = 0;
+	sc->clean_below_low = 0;
+	sc->clean_below_min = 0;
+	if (!READ_ONCE(sysctl_workingset_protection) ||
+	    !(anon_min || clean_low || clean_min))
+		return;
+
+#ifdef CONFIG_NUMA
+	si_meminfo_node(&i, pgdat->node_id);
+#else
+	si_meminfo(&i);
+#endif
+	anon = node_page_state(pgdat, NR_ACTIVE_ANON) +
+	       node_page_state(pgdat, NR_INACTIVE_ANON) +
+	       node_page_state(pgdat, NR_ISOLATED_ANON);
+	file = node_page_state(pgdat, NR_ACTIVE_FILE) +
+	       node_page_state(pgdat, NR_INACTIVE_FILE) +
+	       node_page_state(pgdat, NR_ISOLATED_FILE);
+	dirty = node_page_state(pgdat, NR_FILE_DIRTY);
+	/* The independently sampled counters can temporarily be out of sync. */
+	clean = file > dirty ? file - dirty : 0;
+
+	sc->anon_below_min = anon < div_u64((u64)i.totalram * anon_min, 100);
+	sc->clean_below_low = clean < div_u64((u64)i.totalram * clean_low, 100);
+	sc->clean_below_min = clean < div_u64((u64)i.totalram * clean_min, 100);
+}
+
 enum scan_balance {
 	SCAN_EQUAL,
 	SCAN_FRACT,
@@ -2487,6 +2543,12 @@ static void get_scan_count(struct lruvec *lruvec, struct mem_cgroup *memcg,
 				goto out;
 			}
 		}
+	}
+
+	/* Prefer anonymous reclaim while clean file pages are protected. */
+	if (sc->clean_below_low || sc->clean_below_min) {
+		scan_balance = SCAN_ANON;
+		goto out;
 	}
 
 	/*
@@ -2600,6 +2662,10 @@ out:
 			/* Look ma, no brain */
 			BUG();
 		}
+
+		/* Keep hard protection at the lowest reclaim priority too. */
+		if (file ? sc->clean_below_min : sc->anon_below_min)
+			scan = 0;
 
 		*lru_pages += size;
 		nr[lru] = scan;
@@ -4442,6 +4508,12 @@ static int isolate_pages(struct lruvec *lruvec, struct scan_control *sc, int swa
 	 */
 	if (!swappiness)
 		type = LRU_GEN_FILE;
+	else if (sc->clean_below_min)
+		type = LRU_GEN_ANON;
+	else if (sc->anon_below_min)
+		type = LRU_GEN_FILE;
+	else if (sc->clean_below_low)
+		type = LRU_GEN_ANON;
 	else if (min_seq[LRU_GEN_ANON] < min_seq[LRU_GEN_FILE])
 		type = LRU_GEN_ANON;
 	else if (swappiness == 1)
@@ -4667,6 +4739,11 @@ static void lru_gen_shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc
 			swappiness = 1;
 		else
 			swappiness = 0;
+
+		prepare_workingset_protection(lruvec_pgdat(lruvec), sc);
+		if (sc->clean_below_min &&
+		    (!swappiness || !sc->may_swap))
+			goto done;
 
 		nr_to_scan = get_nr_to_scan(lruvec, sc, swappiness, &need_aging);
 		if (!nr_to_scan)
@@ -5633,6 +5710,7 @@ static bool shrink_node(pg_data_t *pgdat, struct scan_control *sc)
 
 			reclaimed = sc->nr_reclaimed;
 			scanned = sc->nr_scanned;
+			prepare_workingset_protection(pgdat, sc);
 			shrink_node_memcg(pgdat, memcg, sc, &lru_pages);
 			node_lru_pages += lru_pages;
 

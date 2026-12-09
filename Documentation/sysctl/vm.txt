@@ -19,6 +19,9 @@ files can be found in mm/swap.c.
 Currently, these files are in /proc/sys/vm:
 
 - admin_reserve_kbytes
+- anon_min_ratio
+- clean_low_ratio
+- clean_min_ratio
 - block_dump
 - compact_memory
 - compact_unevictable_allowed
@@ -67,8 +70,46 @@ Currently, these files are in /proc/sys/vm:
 - vfs_cache_pressure
 - watermark_boost_factor
 - watermark_scale_factor
+- workingset_protection
 - zone_reclaim_mode
 - want_old_faultaround_pte
+
+==============================================================
+
+workingset_protection, anon_min_ratio, clean_low_ratio, clean_min_ratio
+
+le9 Unofficial (le9uo) 1.15 working set protection by Masahito Suzuki,
+based on hakavlad's le9 patch. Adapted from firelzrd/le9uo revision
+82c85543dfc4cd4ed3374d21a11d9a0acce0edda for Linux 4.19.
+
+workingset_protection enables protection when set to 1 and disables it
+when set to 0 (the default). Both traditional LRU and Multi-Gen LRU
+honor the setting, including runtime switching between the two.
+
+anon_min_ratio provides hard protection of anonymous pages below the
+specified percentage of the node's total RAM. The default is 15.
+clean_min_ratio provides hard protection of file pages when clean file
+pages fall below the specified percentage. The default is 15.
+clean_low_ratio provides best-effort protection of file pages while
+anonymous reclaim remains possible. The default is 0.
+
+Ratios accept 0 through 100; zero disables the respective threshold.
+CONFIG_ANON_MIN_RATIO, CONFIG_CLEAN_LOW_RATIO and CONFIG_CLEAN_MIN_RATIO
+select the build-time defaults. All four sysctls are writable by root.
+Thresholds are calculated in pages per node on each reclaim pass, so
+ratio changes and memory hotplug do not need a shared threshold cache.
+
+Clean file pages are active, inactive and isolated file pages minus dirty
+file pages, clamped to zero. These are node-wide watermarks, not per-cgroup
+reservations. File protection can override normal swappiness balancing;
+anonymous protection can prevent swapping. Multi-Gen LRU prefers anon
+reclaim if both hard thresholds are reached, as in upstream le9uo.
+
+High ratios can force earlier OOM kills because protected pages cannot
+be reclaimed. This is not an additional pool of available memory and
+must be evaluated with Android lmkd and the device's zram configuration.
+Boot and memory-pressure testing on the target device are required before
+claiming improvements to latency, app retention or stability.
 
 ==============================================================
 
