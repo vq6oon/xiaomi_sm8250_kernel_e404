@@ -1192,8 +1192,6 @@ static int __tcp_transmit_skb(struct sock *sk, struct sk_buff *skb,
 	tp = tcp_sk(sk);
 
 	if (clone_it) {
-		TCP_SKB_CB(skb)->tx.in_flight = TCP_SKB_CB(skb)->end_seq
-			- tp->snd_una;
 		oskb = skb;
 
 		tcp_skb_tsorted_save(oskb) {
@@ -1530,6 +1528,15 @@ int tcp_fragment(struct sock *sk, enum tcp_queue tcp_queue,
 
 		if (diff)
 			tcp_adjust_pcount(sk, skb, diff);
+		{
+			u32 prior = TCP_SKB_CB(skb)->tx.packets_in_flight;
+
+			prior -= min_t(u32, prior, old_factor);
+			TCP_SKB_CB(skb)->tx.packets_in_flight = prior +
+							 tcp_skb_pcount(skb);
+			TCP_SKB_CB(buff)->tx.packets_in_flight = prior +
+				 tcp_skb_pcount(skb) + tcp_skb_pcount(buff);
+		}
 	}
 
 	/* Link BUFF into the send queue. */
@@ -1906,6 +1913,8 @@ static u32 tcp_tso_segs(struct sock *sk, unsigned int mss_now)
 			sock_net(sk)->ipv4.sysctl_tcp_min_tso_segs;
 
 	tso_segs = tcp_tso_autosize(sk, mss_now, min_tso);
+	if (ca_ops->tso_segs)
+		tso_segs = ca_ops->tso_segs(sk);
 	return min_t(u32, tso_segs, sk->sk_gso_max_segs);
 }
 
@@ -2737,6 +2746,7 @@ void tcp_send_loss_probe(struct sock *sk)
 	if (WARN_ON(!skb || !tcp_skb_pcount(skb)))
 		goto rearm_timer;
 
+	tp->tlp_orig_data_app_limited = TCP_SKB_CB(skb)->tx.is_app_limited;
 	if (__tcp_retransmit_skb(sk, skb, 1))
 		goto rearm_timer;
 

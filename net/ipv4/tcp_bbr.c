@@ -1217,12 +1217,7 @@ static bool bbr_is_inflight_too_high(const struct sock *sk,
 	return false;
 }
 
-/* Calculate the tx_in_flight level that corresponded to excessive loss.
- * NOTE: precise per-skb lost tracking needs tx.lost in tcp_skb_cb, which
- * kernel 4.19 does not have; this helper is therefore unused (bbr_skb_marked_lost
- * hook is disabled) and kept only as documentation.
- */
- #if 0
+/* Calculate the tx_in_flight level that corresponded to excessive loss. */
 static u32 bbr_inflight_hi_from_lost_skb(const struct sock *sk,
 					  const struct rate_sample *rs,
 					  const struct sk_buff *skb)
@@ -1238,10 +1233,8 @@ static u32 bbr_inflight_hi_from_lost_skb(const struct sock *sk,
 	/* How much data was in flight before this skb? */
 	inflight_prev = rs->tx_in_flight - pcount;
 	if (inflight_prev < 0) {
-		WARN_ONCE(tcp_skb_tx_in_flight_is_suspicious(
-				  pcount,
-				  TCP_SKB_CB(skb)->sacked,
-				  rs->tx_in_flight),
+		WARN_ONCE(pcount > rs->tx_in_flight &&
+			  !(TCP_SKB_CB(skb)->sacked & TCPCB_LOST),
 			  "tx_in_flight: %u pcount: %u reneg: %u",
 			  rs->tx_in_flight, pcount, tcp_sk(sk)->is_sack_reneg);
 		return ~0U;
@@ -1278,7 +1271,6 @@ static u32 bbr_inflight_hi_from_lost_skb(const struct sock *sk,
 	inflight_hi = inflight_prev + lost_prefix;
 	return inflight_hi;
 }
-#endif
 
 /* If loss/ECN rates during probing indicated we may have overfilled a
  * buffer, return an operating point that tries to leave unutilized headroom in
@@ -2193,10 +2185,26 @@ static void bbr_note_loss(struct sock *sk)
 	bbr->loss_in_cycle = 1;
 }
 
-/* Core TCP stack informs us that the given skb was just marked lost.
- * Note: the precise lost-skb-based inflight_hi probing is not available
- * on kernel 4.19 (tcp_skb_cb lacks tx.lost), so this hook is disabled.
- */
+/* Core TCP stack informs us that the given skb was just marked lost. */
+
+static void bbr_skb_marked_lost(struct sock *sk, const struct sk_buff *skb)
+{
+	struct bbr *bbr = inet_csk_ca(sk);
+	struct rate_sample rs = {0};
+
+	if (!bbr->initialized)
+		return;
+	bbr_note_loss(sk);
+	if (!bbr->bw_probe_samples)
+		return;
+	rs.lost = tcp_sk(sk)->lost - TCP_SKB_CB(skb)->tx.lost;
+	rs.tx_in_flight = TCP_SKB_CB(skb)->tx.packets_in_flight;
+	rs.is_app_limited = TCP_SKB_CB(skb)->tx.is_app_limited;
+	if (bbr_is_inflight_too_high(sk, &rs)) {
+		rs.tx_in_flight = bbr_inflight_hi_from_lost_skb(sk, &rs, skb);
+		bbr_handle_inflight_too_high(sk, &rs);
+	}
+}
 
 static void bbr_run_loss_probe_recovery(struct sock *sk)
 {
@@ -2315,6 +2323,7 @@ static struct tcp_congestion_ops tcp_bbr_cong_ops __read_mostly = {
 	.tso_segs	= bbr_tso_segs,
 	.get_info	= bbr_get_info,
 	.set_state	= bbr_set_state,
+	.skb_marked_lost = bbr_skb_marked_lost,
 };
 
 static int __init bbr_register(void)

@@ -868,18 +868,19 @@ struct tcp_skb_cb {
 	__u32		ack_seq;	/* Sequence number ACK'd	*/
 	union {
 		struct {
-			/* There is space for up to 28 bytes */
-			__u32 in_flight:30,/* Bytes in flight at transmit */
+			/* There is space for up to 24 bytes */
+#define TCPCB_DELIVERED_CE_MASK ((1U << 20) - 1)
+			__u32 delivered_ce:20,
 			      is_app_limited:1, /* cwnd not fully used? */
-			      unused:1;
+			      unused:11;
 			/* pkts S/ACKed so far upon tx of skb, incl retrans: */
 			__u32 delivered;
-			/* CE-marked packets delivered before this skb was sent: */
-			__u32 delivered_ce;
 			/* start of send pipeline phase */
-			u64 first_tx_mstamp;
+			u32 first_tx_mstamp;
 			/* when we reached the "delivered" count */
-			u64 delivered_mstamp;
+			u32 delivered_mstamp;
+			u32 packets_in_flight;
+			u32 lost;
 		} tx;   /* only used for outgoing skbs */
 		union {
 			struct inet_skb_parm	h4;
@@ -1097,8 +1098,7 @@ struct tcp_congestion_ops {
 	/* return max segments in a TSO frame (optional) */
 	u32 (*tso_segs)(struct sock *sk);
 	/* called when a packet is marked lost (optional) */
-	void (*skb_marked_lost)(struct sock *sk, const struct sk_buff *skb,
-				u32 lost, u32 in_flight);
+	void (*skb_marked_lost)(struct sock *sk, const struct sk_buff *skb);
 	/* returns the multiplier used in tcp_sndbuf_expand (optional) */
 	u32 (*sndbuf_expand)(struct sock *sk);
 	/* call when packets are delivered to update cwnd and pacing rate,

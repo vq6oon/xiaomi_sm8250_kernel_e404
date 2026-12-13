@@ -65,6 +65,8 @@ void tcp_rate_skb_sent(struct sock *sk, struct sk_buff *skb)
 	TCP_SKB_CB(skb)->tx.delivered_mstamp	= tp->delivered_mstamp;
 	TCP_SKB_CB(skb)->tx.delivered		= tp->delivered;
 	TCP_SKB_CB(skb)->tx.delivered_ce	= tp->delivered_ce;
+	TCP_SKB_CB(skb)->tx.lost		= tp->lost;
+	tcp_set_tx_in_flight(sk, skb);
 	TCP_SKB_CB(skb)->tx.is_app_limited	= tp->app_limited ? 1 : 0;
 }
 
@@ -88,17 +90,17 @@ void tcp_rate_skb_delivered(struct sock *sk, struct sk_buff *skb,
 	    after(scb->tx.delivered, rs->prior_delivered)) {
 		rs->prior_delivered  = scb->tx.delivered;
 		rs->prior_delivered_ce = scb->tx.delivered_ce;
+		rs->prior_lost = scb->tx.lost;
 		rs->prior_mstamp     = scb->tx.delivered_mstamp;
 		rs->is_app_limited   = scb->tx.is_app_limited;
 		rs->is_retrans	     = scb->sacked & TCPCB_RETRANS;
-		rs->tx_in_flight = DIV_ROUND_UP(scb->tx.in_flight,
-						max_t(u32, tp->mss_cache, 1));
+		rs->tx_in_flight = scb->tx.packets_in_flight;
 
 		/* Record send time of most recently ACKed packet: */
 		tp->first_tx_mstamp  = tcp_skb_timestamp_us(skb);
 		/* Find the duration of the "send phase" of this window: */
-		rs->interval_us = tcp_stamp_us_delta(tp->first_tx_mstamp,
-						     scb->tx.first_tx_mstamp);
+		rs->interval_us = max_t(s32, (u32)tp->first_tx_mstamp -
+					 scb->tx.first_tx_mstamp, 0);
 
 	}
 	/* Mark off the skb delivered once it's sacked to avoid being
@@ -129,7 +131,6 @@ void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
 
 	rs->acked_sacked = delivered;	/* freshly ACKed or SACKed */
 	rs->losses = lost;		/* freshly marked lost */
-	rs->lost = lost;		/* freshly marked lost (BBRv3) */
 	/* Return an invalid sample if no timing information is available or
 	 * in recovery from loss with SACK reneging. Rate samples taken during
 	 * a SACK reneging event may overestimate bw by including packets that
@@ -141,7 +142,9 @@ void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
 		return;
 	}
 	rs->delivered   = tp->delivered - rs->prior_delivered;
+	rs->lost = tp->lost - rs->prior_lost;
 	rs->delivered_ce = tp->delivered_ce - rs->prior_delivered_ce;
+	rs->delivered_ce &= TCPCB_DELIVERED_CE_MASK;
 
 	/* Model sending data and receiving ACKs as separate pipeline phases
 	 * for a window. Usually the ACK phase is longer, but with ACK
@@ -149,8 +152,8 @@ void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
 	 * longer phase.
 	 */
 	snd_us = rs->interval_us;				/* send phase */
-	ack_us = tcp_stamp_us_delta(tp->tcp_mstamp,
-				    rs->prior_mstamp); /* ack phase */
+	ack_us = max_t(s32, (u32)tp->tcp_mstamp -
+				(u32)rs->prior_mstamp, 0); /* ack phase */
 	rs->interval_us = max(snd_us, ack_us);
 
 	/* Record both segment send and ack receive intervals */
@@ -204,7 +207,8 @@ EXPORT_SYMBOL_GPL(tcp_rate_check_app_limited);
 
 void tcp_set_tx_in_flight(struct sock *sk, struct sk_buff *skb)
 {
-	/* No-op: we don't store in_flight in skb_cb on 4.19 */
+	TCP_SKB_CB(skb)->tx.packets_in_flight =
+		tcp_packets_in_flight(tcp_sk(sk)) + tcp_skb_pcount(skb);
 }
 
 bool tcp_skb_tx_in_flight_is_suspicious(u16 pcount, u32 in_flight)

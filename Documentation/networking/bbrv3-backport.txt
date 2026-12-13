@@ -1,0 +1,51 @@
+BBRv3 backport for the munch 4.19 vendor kernel
+================================================
+
+The initial implementation is cherry-picked from local commit
+3943854754cb4ef63aae234e19a27d564bed799c (elea23 BBRv3).
+It replaces the existing "bbr" implementation. Other congestion controls
+remain selectable. This is not a verbatim port of Google's September 2026
+release (5dee74110da392fc3e32208fdae50fc29886fa25).
+
+Compatibility work follows Google's rate-sampling dependencies:
+40bc6063796ec77b6073861f9a1993be20d5befd: CE accounting and NV adaptation
+00c93fecebf2dd8506e9a6dec1050a8029928320: 32-bit skb timestamps
+3135ccb26f465ed9011caa9aec349cffc9bd9ff8: packets in flight at transmit
+cdca16841b6bc3fa862c37530fd4d29e9b9698b3: losses over the sample interval
+ae9ad8705d0d2be6ef5a6a599872b08b41f18340: per-skb loss notification
+89325a350fc662d2db79611561c98a257b479ba3: inflight adjustment on merge
+d77ce3b29e64b945f73bec0e06c9a053726c9f4d: inflight adjustment on split
+79da4234773785d13eac0d700c7b144852245ab6: TLP application-limited state
+217d0bbe41c1d0c82b23b8d734fd370d93de83cd: TLP recovery notification
+c552eebe76878d6a66fbac0c811f5f1d845ace7d: TLP ACK identification
+
+The skb layout uses a 20-bit CE counter, 32-bit microsecond timestamps,
+and full-width packet inflight/loss counters within the 48-byte skb cb.
+Timestamp deltas use signed modular subtraction. NV receives the upstream
+delivery-based estimate in ack_sample.in_flight.
+
+PLB remains stubbed in the initial local implementation. Runtime testing,
+including loss/reordering/TLP and ECN tests, is required before claiming
+equivalence to upstream. A successful compile does not validate behavior.
+The optional shallow-threshold ECN mode requires TCP_ECN_LOW, which this
+vendor stack does not negotiate. Do not interpret CE sampling support as
+validation of that mode. This port retains the older elea23 algorithm;
+the later upstream loss-undo and DRAIN changes have not been imported.
+
+vendor/munch_defconfig already selects CONFIG_TCP_CONG_BBR=y,
+CONFIG_DEFAULT_BBR=y, CONFIG_DEFAULT_TCP_CONG="bbr".
+
+Build in out-bbrv3 with Neutron clang 24 and make -j$(nproc). Preserve out/.
+The current host OpenSSL lacks ENGINE symbols used by scripts/extract-cert;
+validation reuses out/scripts/extract-cert via make -o scripts/extract-cert.
+Generated UAPI wrappers were copied from out/ to the isolated output because
+source-tree generated wrappers prevented make from generating them there.
+compile.sh must not be used for validation: it removes out/, edits AnyKernel,
+and sends Telegram messages. No flashing, reboot, or push is part of this port.
+
+Validation: full Neutron clang 24 build passed with all 12 CPUs, including
+the final vmlinux link and Image/dtb/dtbo.img generation. The resolved config
+retains SYSTEM_TRUSTED_KEYRING=y and SYSTEM_TRUSTED_KEYS="". The attempt to
+disable that option was overridden by Kconfig dependencies; the final build
+used the existing extract-cert helper instead. Final build log:
+/tmp/opencode/bbrv3-build-final.log
