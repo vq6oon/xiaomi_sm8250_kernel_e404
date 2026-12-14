@@ -9,6 +9,10 @@
 PHONY := all
 all:
 
+# Wrappers must be generated in the output tree even if the source tree
+# contains wrappers from an earlier in-tree build.
+VPATH :=
+
 kbuild-file := $(srctree)/arch/$(SRCARCH)/include/$(src)/Kbuild
 -include $(kbuild-file)
 
