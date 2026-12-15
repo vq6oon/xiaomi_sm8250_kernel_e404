@@ -642,6 +642,8 @@ config CPU_ISOLATION
 
 source "kernel/rcu/Kconfig"
 
+source "kernel/fgetpriority/Kconfig"
+
 config BUILD_BIN2C
 	bool
 	default n
