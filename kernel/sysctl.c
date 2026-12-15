@@ -138,6 +138,17 @@ static unsigned long one_ul = 1;
 static unsigned long long_max = LONG_MAX;
 static int one_hundred = 100;
 static int one_thousand = 1000;
+
+#ifdef CONFIG_SCHED_BORE
+#include <linux/sched/bore.h>
+static int nm_zero;
+static int nm_one_static      = 1;
+static int nm_two_static      = 2;
+static int nm_three_static    = 3;
+static unsigned int nm_maxval_6_static  = 63;
+static unsigned int nm_maxval_12_static = 4095;
+static unsigned int nm_maxval_1m_static = 1000000;
+#endif /* CONFIG_SCHED_BORE */
 #ifdef CONFIG_PRINTK
 static int ten_thousand = 10000;
 #endif
@@ -490,6 +501,78 @@ static struct ctl_table kern_table[] = {
 		.extra1		= &min_sched_tunable_scaling,
 		.extra2		= &max_sched_tunable_scaling,
 	},
+#ifdef CONFIG_SCHED_BORE
+	{
+		.procname	= "sched_bore",
+		.data		= &sched_bore,
+		.maxlen		= sizeof(u8),
+		.mode		= 0644,
+		.proc_handler	= sched_bore_sysctl_handler,
+		.extra1		= &nm_zero,
+		.extra2		= &nm_one_static,
+	},
+	{
+		.procname	= "sched_burst_inherit_type",
+		.data		= &sched_burst_inherit_type,
+		.maxlen		= sizeof(u8),
+		.mode		= 0644,
+		.proc_handler	= sched_burst_inherit_type_sysctl_handler,
+		.extra1		= &nm_zero,
+		.extra2		= &nm_two_static,
+	},
+	{
+		.procname	= "sched_burst_smoothness",
+		.data		= &sched_burst_smoothness,
+		.maxlen		= sizeof(u8),
+		.mode		= 0644,
+		.proc_handler	= proc_douintvec_minmax,
+		.extra1		= &nm_zero,
+		.extra2		= &nm_three_static,
+	},
+	{
+		.procname	= "sched_burst_penalty_offset",
+		.data		= &sched_burst_penalty_offset,
+		.maxlen		= sizeof(u8),
+		.mode		= 0644,
+		.proc_handler	= proc_douintvec_minmax,
+		.extra1		= &nm_zero,
+		.extra2		= &nm_maxval_6_static,
+	},
+	{
+		.procname	= "sched_burst_penalty_scale",
+		.data		= &sched_burst_penalty_scale,
+		.maxlen		= sizeof(uint),
+		.mode		= 0644,
+		.proc_handler	= proc_douintvec_minmax,
+		.extra1		= &nm_zero,
+		.extra2		= &nm_maxval_12_static,
+	},
+	{
+		.procname	= "sched_burst_cache_lifetime",
+		.data		= &sched_burst_cache_lifetime,
+		.maxlen		= sizeof(uint),
+		.mode		= 0644,
+		.proc_handler	= proc_douintvec,
+	},
+	{
+		.procname	= "sched_burst_protect_slice_lv",
+		.data		= &sched_burst_protect_slice_lv,
+		.maxlen		= sizeof(u8),
+		.mode		= 0644,
+		.proc_handler	= sched_burst_protect_slice_lv_sysctl_handler,
+		.extra1		= &nm_zero,
+		.extra2		= &nm_three_static,
+	},
+	{
+		.procname	= "sched_credit_cap_us",
+		.data		= &sched_credit_cap_us,
+		.maxlen		= sizeof(uint),
+		.mode		= 0644,
+		.proc_handler	= sched_credit_cap_us_sysctl_handler,
+		.extra1		= &nm_zero,
+		.extra2		= &nm_maxval_1m_static,
+	},
+#endif // CONFIG_SCHED_BORE
 	{
 		.procname	= "sched_migration_cost_ns",
 		.data		= &sysctl_sched_migration_cost,
